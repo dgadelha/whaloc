@@ -120,6 +120,24 @@ NAMED template, a declared placeholder no parameter names (HTTP 400) — the rig
 {"error":{"message":"(#100) Invalid parameter","code":100,"type":"OAuthException","error_data":{"messaging_product":"whatsapp","details":"Parameter name is missing for the parameter '{{order_id}}'"},"fbtrace_id":"AW9cMt4xLp7nRq2sVh6kZd3"}}
 ```
 
+Body text parameter with a new-line (HTTP 400) — `{"type":"text","text":"line one\nline two"}`; a tab, or five spaces in a row, answer the same, while four spaces are accepted; no `error_subcode`, `fbtrace_id` re-minted:
+
+```json
+{"error":{"message":"(#132018) There’s an issue with the parameters in your template","code":132018,"type":"OAuthException","error_data":{"messaging_product":"whatsapp","details":"Param text cannot have new-line/tab characters or more than 4 consecutive spaces"},"fbtrace_id":"AH3kVp8wQn2rTz6cLm9sXd4"}}
+```
+
+Filled template body over 1024 (HTTP 400) — a body whose text plus parameters came to 1025 characters; 1024 is accepted, and `details` reports the length; no `error_subcode`, `fbtrace_id` re-minted:
+
+```json
+{"error":{"message":"(#132005) Translated text too long","code":132005,"type":"OAuthException","error_data":{"messaging_product":"whatsapp","details":"body: Length of the parameters and the template text is 1025, which exceeds the allowed length of 1024"},"fbtrace_id":"AV7nMq2xKt5pRw8dLc3hZs1"}}
+```
+
+Interactive reply button title over 20 (HTTP 400) — a 21-character `reply.title`; no `error_subcode`, `fbtrace_id` re-minted. The other limits answer the same envelope with their own `details` (§2.5):
+
+```json
+{"error":{"message":"(#131009) Parameter value is not valid","code":131009,"type":"OAuthException","error_data":{"messaging_product":"whatsapp","details":"Button title length invalid. Min length: 1, Max length: 20"},"fbtrace_id":"AR4tWn9cXp1kQs6vMh2dLz8"}}
+```
+
 ### Canonical webhook payload fixtures
 
 `docs/fixtures/webhooks/*.json` holds verbatim v25.0 webhook payloads captured from Meta's webhook references: inbound text, inbound image, status `sent` (with `conversation` + `pricing`), status `failed` (error 131049 with `href`), `message_template_status_update` APPROVED and REJECTED (with `rejection_info`), `message_template_quality_update`, `phone_number_quality_update`. whaloc's webhook builders must produce payloads structurally identical to these.
@@ -185,6 +203,9 @@ Template **send** validation: when a `template` message references a known templ
 4. **Counts**, per component, header then body, positional and NAMED alike → the 132000 of §1.
 5. **Names** (NAMED only, counts equal), each a `(#100)` naming no component: a parameter without a `parameter_name` (or with an empty one) is `Parameter name is missing or empty`; otherwise the first declared placeholder no parameter names is `Parameter name is missing for the parameter '{{order_id}}'`. A name the template does not declare is never reported itself — with the counts equal, it always leaves a declared one unnamed.
 6. **URL buttons** whose `url` carries a placeholder take their suffix from a `button` component with `sub_type:"url"` and that button's `index` (a string or a number). A component at that index naming another `sub_type` is 132018 `buttons: Button at index 0 must be of type Url`; one that names no `sub_type` is accepted, since only the mismatch was captured. No component, or one with no parameters, is 131008 `buttons: Button at index 0 of type Url requires a parameter`. A suffix of `type:"text"` without `text` is the `(#100)` `button: Parameter 'text' is mandatory for component parameter type 'text' and cannot be empty`; an empty string is treated the same, as that message says (inferred).
+7. **Body text** (its place after the others is inferred). A body `text` parameter holding a new-line, a tab or more than four spaces in a row is 132018 `Param text cannot have new-line/tab characters or more than 4 consecutive spaces`; exactly four spaces pass. Then the body is filled — positional placeholders by position, NAMED ones by `parameter_name`, a repeated placeholder every time it appears, a `currency` or `date_time` parameter by its `fallback_value` (inferred) — and may hold **1024 code points**: one more is 132005 `body: Length of the parameters and the template text is 1025, which exceeds the allowed length of 1024`, naming the length. Code points, as captured: a family emoji sequence counts each of its parts, a character outside the BMP counts once, a Hebrew letter with a dagesh counts two.
+
+**Interactive limits.** A `button` (reply buttons) or `list` interactive send is held to the limits Meta answered with 131009 `(#131009) Parameter value is not valid` (sample in §1), each with its own captured `details`: a body over 1024 on reply buttons (`Body text length invalid. Min length: 1, Max length: 1024`), more than three buttons (`Invalid buttons count. Min allowed buttons: 1, Max allowed buttons: 3`), a button title over 20 (`Button title length invalid. Min length: 1, Max length: 20`), a row title over 24 (`Row title is too long. Max length is 24`) and a row description over 72 (`Row description is too long. Max length is 72`). These limits count the way Meta did, which is neither UTF-16 units nor graphemes: an **emoji counts as one** — a family sequence, a skin tone, a flag — and anything else by its code points, so a Hebrew letter with a dagesh is two (23 letters plus a family emoji fit a 24-character row title; 13 letters with a dagesh do not). Every other interactive type and field stays unchecked (§2.5), and which limit a payload breaking several is told about first is inferred.
 
 Message sends where the recipient equals nothing known: auto-create the contact (default profile name = the MSISDN) so the conversation shows up in the UI. **Except a BSUID** (§1.15): an unresolvable `recipient` is 400 / 100 / 33, since there is no number to create a contact under.
 

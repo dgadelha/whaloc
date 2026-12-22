@@ -2,6 +2,7 @@ import { BSUID_PATTERN } from "@whaloc/shared";
 import type { MessageRecord, Repositories, TemplateSnapshotRecord } from "../db/index.ts";
 import type { OutboundMessageEvents } from "./domain-events.ts";
 import { createWamid, defaultRandomBytes, type RandomBytes } from "./ids.ts";
+import { assertInteractiveLimits } from "./interactive-send-validation.ts";
 import { phoneNumberNotRegisteredError, unknownObjectError } from "./meta-errors.ts";
 import { messagePayloadOf, type SendMessageRequest } from "./send-message-request.ts";
 import { assertTemplateIsSendable, assertTemplateParameters } from "./template-send-validation.ts";
@@ -129,6 +130,10 @@ export class MessageService {
 
 		const { input, waId } = await this.#resolveRecipient(request);
 		const templateSnapshot = await this.#sendableTemplateSnapshot(phoneNumber.wabaId, request);
+
+		if (request.type === "interactive") {
+			assertInteractiveLimits(request.interactive);
+		}
 
 		await this.#ensureContact(waId);
 

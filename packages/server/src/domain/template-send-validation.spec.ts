@@ -593,4 +593,130 @@ describe("assertTemplateParameters", () => {
 			);
 		});
 	});
+
+	describe("the body text Meta checks once the counts line up", () => {
+		/** 22 characters of template text around one placeholder. */
+		const note = makeTemplate({ name: "note", components: [{ type: "BODY", text: "Note: {{1}} -- thanks." }] });
+		const FIXED = 22 - "{{1}}".length;
+
+		function sendNote(text: string): void {
+			assertTemplateParameters(note, bodyComponent({ type: "text", text }));
+		}
+
+		it.each([
+			["a new-line", "one\ntwo"],
+			["a tab", "one\ttwo"],
+			["five spaces in a row", "one     two"],
+		])("reproduces the captured 132018 for a body parameter with %s", (_label, text) => {
+			const error = captureError(() => {
+				sendNote(text);
+			});
+
+			expect(error).toMatchObject({
+				code: 132_018,
+				subcode: undefined,
+				message: "(#132018) There\u{2019}s an issue with the parameters in your template",
+				details: "Param text cannot have new-line/tab characters or more than 4 consecutive spaces",
+			});
+		});
+
+		it("accepts four spaces in a row, as Meta did", () => {
+			expect(() => {
+				sendNote("one    two");
+			}).not.toThrow();
+		});
+
+		it("accepts a body of exactly 1024 characters once filled", () => {
+			expect(() => {
+				sendNote("x".repeat(1024 - FIXED));
+			}).not.toThrow();
+		});
+
+		it("reproduces the captured 132005 for a filled body of 1025", () => {
+			const error = captureError(() => {
+				sendNote("x".repeat(1025 - FIXED));
+			});
+
+			expect(error).toMatchObject({
+				code: 132_005,
+				subcode: undefined,
+				httpStatus: 400,
+				message: "(#132005) Translated text too long",
+				details:
+					"body: Length of the parameters and the template text is 1025, which exceeds the allowed length of 1024",
+			});
+		});
+
+		it("counts code points, so an emoji sequence counts every one of its parts", () => {
+			const family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+			const error = captureError(() => {
+				sendNote("x".repeat(1020 - FIXED) + family);
+			});
+
+			expect(error.details).toBe(
+				"body: Length of the parameters and the template text is 1025, which exceeds the allowed length of 1024",
+			);
+		});
+
+		it("counts an emoji outside the BMP once, not as two UTF-16 units", () => {
+			expect(() => {
+				sendNote("x".repeat(1023 - FIXED) + "\u{1F600}");
+			}).not.toThrow();
+		});
+
+		it("fills a placeholder used twice both times", () => {
+			const twice = makeTemplate({ components: [{ type: "BODY", text: "{{1}}{{1}}" }] });
+			const error = captureError(() => {
+				assertTemplateParameters(twice, bodyComponent({ type: "text", text: "x".repeat(513) }));
+			});
+
+			expect(error.details).toBe(
+				"body: Length of the parameters and the template text is 1026, which exceeds the allowed length of 1024",
+			);
+		});
+
+		it("fills a NAMED template by parameter_name", () => {
+			const named = makeTemplate({
+				parameterFormat: "NAMED",
+				components: [{ type: "BODY", text: "{{b}}{{a}}" }],
+			});
+			const error = captureError(() => {
+				assertTemplateParameters(
+					named,
+					bodyComponent(
+						{ type: "text", parameter_name: "a", text: "x".repeat(1000) },
+						{ type: "text", parameter_name: "b", text: "y".repeat(25) },
+					),
+				);
+			});
+
+			expect(error.code).toBe(132_005);
+		});
+
+		it("fills a currency or date_time placeholder with its fallback_value", () => {
+			const price = makeTemplate({ components: [{ type: "BODY", text: "{{1}}" }] });
+			const error = captureError(() => {
+				assertTemplateParameters(
+					price,
+					bodyComponent({
+						type: "currency",
+						currency: { fallback_value: "x".repeat(1025), code: "USD", amount_1000: 1000 },
+					}),
+				);
+			});
+
+			expect(error.code).toBe(132_005);
+		});
+
+		it("still checks the count first", () => {
+			const error = captureError(() => {
+				assertTemplateParameters(
+					note,
+					bodyComponent({ type: "text", text: "one\ntwo" }, { type: "text", text: "extra" }),
+				);
+			});
+
+			expect(error.code).toBe(132_000);
+		});
+	});
 });
