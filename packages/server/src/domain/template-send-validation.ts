@@ -8,6 +8,7 @@ import {
 	templateNotFoundError,
 	templateParameterIssueError,
 	templateParameterMismatchError,
+	templateTextTooLongError,
 } from "./meta-errors.ts";
 import { asJsonObject, objectAt } from "./json-object.ts";
 import {
@@ -16,6 +17,7 @@ import {
 	templatePlaceholders,
 	type PlaceholderComponent,
 } from "./template-placeholders.ts";
+import { codePointLength } from "./text-length.ts";
 
 /**
  * Validating a `template` send against the stored template (SPEC §2).
@@ -290,11 +292,86 @@ function assertButtonParameters(template: TemplateRecord, components: readonly J
 	}
 }
 
+/** Meta's longest template body, counted once its placeholders are filled. */
+const BODY_TEXT_MAX = 1024;
+
+/** What Meta refuses inside a body text parameter: a new-line, a tab, or five spaces in a row. */
+const FORBIDDEN_IN_BODY_PARAMETER = /[\n\t]| {5}/;
+
+/**
+ * What a placeholder is filled with: a `text` parameter's text, and a `currency` or `date_time`
+ * parameter's `fallback_value` — the only text either carries (inferred; the captured lengths
+ * all came from `text` parameters).
+ */
+function filledValueOf(parameter: JsonObject | undefined): string {
+	if (parameter === undefined) {
+		return "";
+	}
+
+	const type = stringField(parameter, "type")?.toLowerCase();
+
+	if (type === undefined || type === "text") {
+		return stringField(parameter, "text") ?? "";
+	}
+
+	const value = objectAt(parameter, type);
+
+	return value === undefined ? "" : (stringField(value, "fallback_value") ?? "");
+}
+
+/**
+ * The checks Meta runs on the body's text, after the counts and names line up (their place in
+ * that order is inferred). A body `text` parameter with a new-line, a tab or more than four
+ * spaces in a row is its 132018; four spaces pass. Then the body with every placeholder filled
+ * may hold 1024 code points — an emoji sequence counts each of its parts, a character outside
+ * the BMP counts once — and one more is its 132005, which reports the length (all captured).
+ */
+function assertFilledBody(template: TemplateRecord, components: readonly JsonObject[]): void {
+	const sent = components.find(component => stringField(component, "type")?.toLowerCase() === "body");
+	const parameters = sent === undefined ? [] : parametersOf(sent);
+
+	for (const parameter of parameters) {
+		if (
+			stringField(parameter, "type")?.toLowerCase() === "text" &&
+			FORBIDDEN_IN_BODY_PARAMETER.test(stringField(parameter, "text") ?? "")
+		) {
+			throw templateParameterIssueError(
+				"Param text cannot have new-line/tab characters or more than 4 consecutive spaces",
+			);
+		}
+	}
+
+	const body = template.components.find(component => stringField(component, "type")?.toUpperCase() === "BODY");
+	const text = body === undefined ? undefined : stringField(body, "text");
+
+	if (text === undefined) {
+		return;
+	}
+
+	const localizable = parameters.filter(parameter => {
+		const type = stringField(parameter, "type")?.toLowerCase();
+
+		return type === undefined ? stringField(parameter, "text") !== undefined : LOCALIZABLE_TYPES.has(type);
+	});
+	const byName = new Map(localizable.map(parameter => [stringField(parameter, "parameter_name"), parameter]));
+	const filled = text.replaceAll(/\{\{\s*(\w+)\s*\}\}/g, (_placeholder, name: string) =>
+		filledValueOf(template.parameterFormat === "NAMED" ? byName.get(name) : localizable[Number(name) - 1]),
+	);
+	const length = codePointLength(filled);
+
+	if (length > BODY_TEXT_MAX) {
+		throw templateTextTooLongError(
+			`body: Length of the parameters and the template text is ${String(length)}, which exceeds the allowed length of ${String(BODY_TEXT_MAX)}`,
+		);
+	}
+}
+
 /**
  * Checks a send's parameters against the template, in the order SPEC §2 lists — captured, save
  * where SPEC marks a step inferred: the objects of `currency`/`date_time`/`location` parameters
- * and body `text`, a media header, the header and body counts, NAMED names, then URL buttons.
- * Which error a send breaking several rules gets depends on this order, so the specs pin it.
+ * and body `text`, a media header, the header and body counts, NAMED names, URL buttons, then the
+ * body's text. Which error a send breaking several rules gets depends on this order, so the specs
+ * pin it.
  */
 export function assertTemplateParameters(template: TemplateRecord, components: readonly JsonObject[] = []): void {
 	assertParameterObjects(components);
@@ -316,4 +393,5 @@ export function assertTemplateParameters(template: TemplateRecord, components: r
 	}
 
 	assertButtonParameters(template, components);
+	assertFilledBody(template, components);
 }

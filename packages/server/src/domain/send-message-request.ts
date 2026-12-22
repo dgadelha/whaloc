@@ -11,7 +11,9 @@ import { z } from "zod";
  *
  * - `interactive` and `contacts` are passed through unchecked. Their real schemas are large,
  *   version-dependent, and Meta rejects far less than the OpenAPI spec implies; a mock that
- *   rejects a valid interactive payload is worse than one that stores an odd one.
+ *   rejects a valid interactive payload is worse than one that stores an odd one. The few
+ *   limits Meta was seen enforcing on them are checked by the message service instead
+ *   (`interactive-send-validation.ts`).
  * - Unknown top-level keys (`recipient_type`, …) are ignored rather than rejected, matching
  *   Meta, which accepts and drops what it does not know.
  */
