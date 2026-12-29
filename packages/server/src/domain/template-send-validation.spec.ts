@@ -634,16 +634,26 @@ describe("assertTemplateParameters", () => {
 
 		it("checks and fills the parameters of every body component, as the counts do", () => {
 			const pair = makeTemplate({ components: [{ type: "BODY", text: "{{1}} {{2}}" }] });
-			const sendPair = (second: string) => () => {
+			const sendPair = (second: string) => {
 				assertTemplateParameters(pair, [
 					...bodyComponent({ type: "text", text: "one" }),
 					...bodyComponent({ type: "text", text: second }),
 				]);
 			};
 
-			expect(sendPair("two")).not.toThrow();
-			expect(captureError(sendPair("two\nthree")).code).toBe(132_018);
-			expect(captureError(sendPair("x".repeat(1021))).details).toBe(
+			expect(() => {
+				sendPair("two");
+			}).not.toThrow();
+
+			const multiline = captureError(() => {
+				sendPair("two\nthree");
+			});
+			const tooLong = captureError(() => {
+				sendPair("x".repeat(1021));
+			});
+
+			expect(multiline.code).toBe(132_018);
+			expect(tooLong.details).toBe(
 				"body: Length of the parameters and the template text is 1025, which exceeds the allowed length of 1024",
 			);
 		});
