@@ -90,6 +90,10 @@ export class LocalDirStorage implements MediaStorage {
 		const input = source instanceof Uint8Array ? Readable.from([source]) : source;
 		let byteSize = 0;
 
+		// The source can fail while the directory is being created, before `pipeline` listens to it,
+		// and an `error` nobody hears is an uncaught exception. `pipeline` still rejects with it.
+		input.once("error", () => {});
+
 		await mkdir(this.#rootDir, { recursive: true });
 
 		const target = createWriteStream(filePath);
