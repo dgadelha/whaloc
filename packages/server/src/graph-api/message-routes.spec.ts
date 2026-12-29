@@ -576,6 +576,134 @@ describe("POST /:phoneNumberId/messages (SPEC §2.5)", () => {
 		});
 	});
 
+	describe("the captured limits on interactive messages and template text", () => {
+		async function envelopeOf(response: Response): Promise<unknown> {
+			expect(response.status).toBe(400);
+
+			return response.json();
+		}
+
+		it("answers a reply button title over 20 with the captured 131009", async () => {
+			const response = await send({
+				messaging_product: "whatsapp",
+				to: RECIPIENT,
+				type: "interactive",
+				interactive: {
+					type: "button",
+					body: { text: "Pick one" },
+					action: { buttons: [{ type: "reply", reply: { id: "b1", title: "a".repeat(21) } }] },
+				},
+			});
+
+			expect(await envelopeOf(response)).toEqual({
+				error: {
+					message: "(#131009) Parameter value is not valid",
+					code: 131_009,
+					type: "OAuthException",
+					error_data: {
+						messaging_product: "whatsapp",
+						details: "Button title length invalid. Min length: 1, Max length: 20",
+					},
+					fbtrace_id: anyString(),
+				},
+			});
+		});
+
+		it("answers a list row title over 24 with the captured 131009", async () => {
+			const response = await send({
+				messaging_product: "whatsapp",
+				to: RECIPIENT,
+				type: "interactive",
+				interactive: {
+					type: "list",
+					body: { text: "Pick one" },
+					action: { button: "Open", sections: [{ title: "S", rows: [{ id: "r1", title: "a".repeat(25) }] }] },
+				},
+			});
+
+			expect(await envelopeOf(response)).toMatchObject({
+				error: { code: 131_009, error_data: { details: "Row title is too long. Max length is 24" } },
+			});
+		});
+
+		it("answers a body parameter with a new-line with the captured 132018", async () => {
+			await createApprovedTemplate({ components: [{ type: "BODY", text: "Order {{1}}" }] });
+
+			const response = await send({
+				messaging_product: "whatsapp",
+				to: RECIPIENT,
+				type: "template",
+				template: {
+					name: "order_update",
+					language: { code: "en_US" },
+					components: [{ type: "body", parameters: [{ type: "text", text: "A-1\nA-2" }] }],
+				},
+			});
+
+			expect(await envelopeOf(response)).toEqual({
+				error: {
+					message: "(#132018) There\u{2019}s an issue with the parameters in your template",
+					code: 132_018,
+					type: "OAuthException",
+					error_data: {
+						messaging_product: "whatsapp",
+						details: "Param text cannot have new-line/tab characters or more than 4 consecutive spaces",
+					},
+					fbtrace_id: anyString(),
+				},
+			});
+		});
+
+		it("answers a filled body over 1024 with the captured 132005", async () => {
+			await createApprovedTemplate({ components: [{ type: "BODY", text: "Order {{1}}" }] });
+
+			const response = await send({
+				messaging_product: "whatsapp",
+				to: RECIPIENT,
+				type: "template",
+				template: {
+					name: "order_update",
+					language: { code: "en_US" },
+					components: [{ type: "body", parameters: [{ type: "text", text: "x".repeat(1019) }] }],
+				},
+			});
+
+			expect(await envelopeOf(response)).toEqual({
+				error: {
+					message: "(#132005) Translated text too long",
+					code: 132_005,
+					type: "OAuthException",
+					error_data: {
+						messaging_product: "whatsapp",
+						details:
+							"body: Length of the parameters and the template text is 1025, which exceeds the allowed length of 1024",
+					},
+					fbtrace_id: anyString(),
+				},
+			});
+		});
+
+		it("does not store an interactive message a limit rejected", async () => {
+			await send({
+				messaging_product: "whatsapp",
+				to: RECIPIENT,
+				type: "interactive",
+				interactive: {
+					type: "button",
+					body: { text: "Pick one" },
+					action: { buttons: ["A", "B", "C", "D"].map(id => ({ type: "reply", reply: { id, title: id } })) },
+				},
+			});
+
+			const conversation = await fixture.services.repositories.messages.listConversation({
+				phoneNumberId: fixture.phoneNumberId,
+				contactWaId: RECIPIENT,
+			});
+
+			expect(conversation).toEqual([]);
+		});
+	});
+
 	/**
 	 * The template a send was validated against is frozen on the message (SPEC §2.5), so the UI
 	 * renders what was delivered. It is control-plane state: the send response, the status

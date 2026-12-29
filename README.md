@@ -298,7 +298,10 @@ consumers key media-expiry and deregistration detection on).
 | `GET /debug_token`                                       | What that token was granted: `granular_scopes` with the WABA as `target_ids`; authenticated with the app token `{app-id}\|{app-secret}`                                                                                       |
 
 Template sends are validated against the stored components — a parameter-count mismatch is the
-real `132000`, a template that is not `APPROVED` (or does not exist) is `132001`.
+real `132000`, a template that is not `APPROVED` (or does not exist) is `132001`, a body parameter
+with a new-line, a tab or five spaces in a row is `132018`, and a filled body over 1024 characters is
+`132005`. Reply-button and list messages are held to Meta's limits — three buttons, a title of 20, a
+row title of 24, a row description of 72 — with the real `131009`.
 
 **`biz_opaque_callback_data`** is stored on the send and comes back on **every** status webhook for
 that message — `sent`, `delivered`, `read`, `failed`, whether the ladder or a button raised it — as

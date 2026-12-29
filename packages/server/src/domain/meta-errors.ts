@@ -261,6 +261,22 @@ export function templateParameterIssueError(details: string): GraphApiError {
 }
 
 /**
+ * A filled template body longer than Meta allows. Message and `details` shape captured from Meta
+ * (SPEC §1); like the other template errors it carries no `error_subcode`.
+ */
+export function templateTextTooLongError(details: string): GraphApiError {
+	return new GraphApiError("(#132005) Translated text too long", { code: 132_005, details });
+}
+
+/**
+ * An interactive message over one of Meta's length or count limits — a reply button title, a
+ * list row title. Message and each `details` captured from Meta (SPEC §1); no `error_subcode`.
+ */
+export function parameterValueInvalidError(details: string): GraphApiError {
+	return new GraphApiError("(#131009) Parameter value is not valid", { code: 131_009, details });
+}
+
+/**
  * A template button that takes a parameter — a URL with a `{{1}}` suffix — sent without one.
  * Message and `details` shape captured from Meta (SPEC §1).
  */
