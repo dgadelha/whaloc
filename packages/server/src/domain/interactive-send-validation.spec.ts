@@ -45,6 +45,7 @@ const FAMILY = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
 const THUMBS_UP_MEDIUM = "\u{1F44D}\u{1F3FD}";
 const FLAG_IL = "\u{1F1EE}\u{1F1F1}";
 const GRINNING = "\u{1F600}";
+const KEYCAP_ONE = "1\u{FE0F}\u{20E3}";
 /** Bet with a dagesh: one letter on screen, two code points. */
 const BET_DAGESH = "\u{05D1}\u{05BC}";
 /** Bet with a dagesh and a sheva: one letter on screen, three code points. */
@@ -57,6 +58,9 @@ describe("metaTextLength", () => {
 		["an emoji with a skin tone", THUMBS_UP_MEDIUM, 1],
 		["a flag", FLAG_IL, 1],
 		["an emoji outside the BMP, which is two UTF-16 units", GRINNING, 1],
+		["a keycap", KEYCAP_ONE, 1],
+		["a keycap without its variation selector", "#\u{20E3}", 1],
+		["digits, # and * on their own, one each", "12#*", 4],
 		["a Hebrew letter with a dagesh, one per mark", BET_DAGESH, 2],
 		["a Hebrew letter with a dagesh and a sheva", BET_DAGESH_SHEVA, 3],
 	])("counts %s", (_label, text, expected) => {
@@ -163,6 +167,16 @@ describe("assertInteractiveLimits", () => {
 				expect(check).toThrow(GraphApiError);
 			}
 		});
+	});
+
+	it("counts a keycap in a row title as one emoji", () => {
+		expect(() => {
+			assertInteractiveLimits(list({ title: letters(23) + KEYCAP_ONE }));
+		}).not.toThrow();
+
+		expect(() => {
+			assertInteractiveLimits(list({ title: letters(24) + KEYCAP_ONE }));
+		}).toThrow(GraphApiError);
 	});
 
 	it("leaves a type it has no captured limit for alone", () => {

@@ -620,6 +620,34 @@ describe("assertTemplateParameters", () => {
 			});
 		});
 
+		it.each([
+			["a new-line", "one\ntwo"],
+			["a tab", "one\ttwo"],
+			["five spaces in a row", "one     two"],
+		])("holds a parameter without a type to the same rule for %s", (_label, text) => {
+			const error = captureError(() => {
+				assertTemplateParameters(note, bodyComponent({ text }));
+			});
+
+			expect(error.code).toBe(132_018);
+		});
+
+		it("checks and fills the parameters of every body component, as the counts do", () => {
+			const pair = makeTemplate({ components: [{ type: "BODY", text: "{{1}} {{2}}" }] });
+			const sendPair = (second: string) => () => {
+				assertTemplateParameters(pair, [
+					...bodyComponent({ type: "text", text: "one" }),
+					...bodyComponent({ type: "text", text: second }),
+				]);
+			};
+
+			expect(sendPair("two")).not.toThrow();
+			expect(captureError(sendPair("two\nthree")).code).toBe(132_018);
+			expect(captureError(sendPair("x".repeat(1021))).details).toBe(
+				"body: Length of the parameters and the template text is 1025, which exceeds the allowed length of 1024",
+			);
+		});
+
 		it("accepts four spaces in a row, as Meta did", () => {
 			expect(() => {
 				sendNote("one    two");

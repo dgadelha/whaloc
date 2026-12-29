@@ -322,17 +322,22 @@ function filledValueOf(parameter: JsonObject | undefined): string {
 /**
  * The checks Meta runs on the body's text, after the counts and names line up (their place in
  * that order is inferred). A body `text` parameter with a new-line, a tab or more than four
- * spaces in a row is its 132018; four spaces pass. Then the body with every placeholder filled
+ * spaces in a row is its 132018; four spaces pass. The shorthand without a `type` is held to
+ * the same (inferred). Then the body with every placeholder filled
  * may hold 1024 code points — an emoji sequence counts each of its parts, a character outside
  * the BMP counts once — and one more is its 132005, which reports the length (all captured).
  */
 function assertFilledBody(template: TemplateRecord, components: readonly JsonObject[]): void {
-	const sent = components.find(component => stringField(component, "type")?.toLowerCase() === "body");
-	const parameters = sent === undefined ? [] : parametersOf(sent);
+	// Every body component, as the counts take them: one parameter each in two of them adds up.
+	const parameters = components
+		.filter(component => stringField(component, "type")?.toLowerCase() === "body")
+		.flatMap(component => parametersOf(component));
 
 	for (const parameter of parameters) {
+		const type = stringField(parameter, "type")?.toLowerCase();
+
 		if (
-			stringField(parameter, "type")?.toLowerCase() === "text" &&
+			(type === undefined || type === "text") &&
 			FORBIDDEN_IN_BODY_PARAMETER.test(stringField(parameter, "text") ?? "")
 		) {
 			throw templateParameterIssueError(

@@ -4,7 +4,8 @@
  */
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+/** U+20E3 is the keycap: its base is a plain digit, `#` or `*`, which neither property matches. */
+const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|^[\d#*]\u{FE0F}?\u{20E3}/u;
 
 /**
  * Code points: how a filled template body is measured (captured). A family emoji sequence
@@ -19,7 +20,8 @@ export function codePointLength(text: string): number {
 /**
  * How the interactive limits are measured (captured): an emoji — a family sequence, a skin
  * tone, a flag — is one, and anything else is its code points, so a Hebrew letter with a dagesh
- * is two. Plain graphemes would count that letter as one, and Meta did not.
+ * is two. Plain graphemes would count that letter as one, and Meta did not. A keycap (`1` with
+ * U+20E3) counts as the emoji it is; that one is inferred.
  */
 export function metaTextLength(text: string): number {
 	let length = 0;
